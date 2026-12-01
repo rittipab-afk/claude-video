@@ -145,3 +145,49 @@ def test_engine_gemini_with_key_completes_setup_and_preserves_lines(monkeypatch)
     assert '# my notes' in text and 'GROQ_API_KEY=keep-me' in text
     values = config.read_env_file(config.CONFIG_FILE)
     assert values['WATCH_ENGINE'] == 'gemini' and values['SETUP_COMPLETE'] == 'true'
+
+
+@pytest.mark.parametrize('env,expected', [
+    ({}, None),
+    ({'CLAUDE_CODE_REMOTE': 'true'}, 'claude-cloud'),
+    ({'CLAUDE_CODE_REMOTE': 'false'}, None),
+    ({'WATCH_HOSTED': '1'}, 'WATCH_HOSTED'),
+    ({'CLAUDE_CODE_REMOTE': 'true', 'WATCH_HOSTED': '0'}, None),
+])
+def test_hosted_environment_detection(monkeypatch, env, expected):
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert config.hosted_environment() == expected
+
+
+def test_hosted_sandbox_does_not_require_ytdlp(monkeypatch, capsys):
+    monkeypatch.setenv('CLAUDE_CODE_REMOTE', 'true')
+    monkeypatch.setattr(setup, '_check_binaries', lambda: ['yt-dlp'])
+    status = setup._status()
+    assert status['hosted'] is True and status['hosted_reason'] == 'claude-cloud'
+    assert status['hosted_hint'] and '--engine local' in status['hosted_hint']
+    assert status['can_proceed'] is True and status['missing_binaries'] == ['yt-dlp']
+    assert setup.cmd_check() == 0
+    assert capsys.readouterr() == ('', '')
+
+
+def test_hosted_sandbox_still_requires_ffmpeg(monkeypatch, capsys):
+    monkeypatch.setenv('WATCH_HOSTED', '1')
+    monkeypatch.setattr(setup, '_check_binaries', lambda: ['ffprobe', 'yt-dlp'])
+    assert setup.cmd_check() == 2
+    err = capsys.readouterr().err
+    assert 'ffprobe' in err and 'yt-dlp' not in err
+
+
+def test_local_machine_reports_not_hosted():
+    status = setup._status()
+    assert status['hosted'] is False and status['hosted_hint'] is None
+
+
+def test_hosted_install_skips_ytdlp_and_explains(monkeypatch, capsys):
+    monkeypatch.setenv('WATCH_HOSTED', '1')
+    monkeypatch.setattr(setup, '_check_binaries', lambda: ['yt-dlp'])
+    monkeypatch.setattr(setup.platform, 'system', lambda: 'Linux')
+    assert setup.cmd_install(backend='none', detail='balanced') == 0
+    assert 'hosted sandbox' in capsys.readouterr().err
+    assert not setup.is_first_run()

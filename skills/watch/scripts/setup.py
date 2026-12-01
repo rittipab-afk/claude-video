@@ -12,11 +12,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-from config import (CONFIG_DIR, CONFIG_FILE, ConfigError, DETAILS, ENGINES, get_config,
-                    load_api_key, load_gemini_key, read_env_file, resolve_engine, write_settings)
+from config import (CONFIG_DIR, CONFIG_FILE, ConfigError, DETAILS, ENGINES, HOSTED_HINT, get_config,
+                    hosted_environment, load_api_key, load_gemini_key, read_env_file, resolve_engine,
+                    write_settings)
 from runtime import configure_stdio, diagnostic, run_text
 
 REQUIRED_BINARIES = ['ffmpeg', 'ffprobe', 'yt-dlp']
+# A hosted sandbox can only watch attached local files, which never touch yt-dlp.
+HOSTED_REQUIRED_BINARIES = ['ffmpeg', 'ffprobe']
 WHISPERX_VERSION = '3.8.6'
 _PERM_WARNED: set[str] = set()
 ENV_TEMPLATE = '''# /watch configuration. No shell interpolation; last assignment wins.
@@ -37,6 +40,12 @@ def _which(name):
 
 def _check_binaries():
     return [name for name in REQUIRED_BINARIES if not _which(name)]
+
+
+def _blocking_missing(missing):
+    """Missing binaries that actually block base watch in this environment."""
+    required = HOSTED_REQUIRED_BINARIES if hosted_environment() else REQUIRED_BINARIES
+    return [name for name in missing if name in required]
 
 
 def _check_file_permissions(path: Path) -> None:
@@ -156,8 +165,10 @@ def _status(detailed=False):
     backend = detected if chosen == 'auto' else chosen
     local_ready = _whisperx_status(cfg, detailed)
     backend_ready = local_ready if chosen == 'whisperx' else (bool(load_api_key(backend)[1]) if backend in ('groq', 'openai') else chosen == 'none')
-    blocked = bool(missing) and binaries_required
+    blocked = bool(_blocking_missing(missing)) and binaries_required
+    hosted = hosted_environment()
     result = {'status': 'needs_install' if blocked else 'ready', 'can_proceed': not blocked,
+              'hosted': bool(hosted), 'hosted_reason': hosted, 'hosted_hint': HOSTED_HINT if hosted else None,
               'engine': engine, 'configured_engine': cfg['engine'], 'gemini_key_present': gemini_key,
               'gemini_model': cfg['gemini_model'], 'binaries_required': binaries_required,
               'first_run': is_first_run(), 'setup_complete': not is_first_run(),
@@ -187,7 +198,7 @@ def cmd_check():
     status = _status()
     if status['can_proceed']:
         return 0
-    print(f"[watch] Missing {', '.join(status['missing_binaries'])}. Run python3 \"{Path(__file__).resolve()}\".", file=sys.stderr)
+    print(f"[watch] Missing {', '.join(_blocking_missing(status['missing_binaries']))}. Run python3 \"{Path(__file__).resolve()}\".", file=sys.stderr)
     return 2
 
 
@@ -210,13 +221,15 @@ def cmd_install(backend=None, detail=None, engine=None):
         note = (f" Optional: install {', '.join(_brew_pkg(missing))} for non-YouTube URLs and --engine local." if missing else '')
         print(f'[setup] Gemini engine is ready. Configuration: {CONFIG_FILE}.{note}')
         return 0
-    missing = _check_binaries()
+    missing = _blocking_missing(_check_binaries())
+    if hosted_environment():
+        print(f'[setup] {HOSTED_HINT}', file=sys.stderr)
     if missing:
         system = platform.system()
         if system == 'Darwin':
             ok, message = _install_macos(missing)
             print(f'[setup] {message}', file=sys.stderr)
-            if not ok or _check_binaries():
+            if not ok or _blocking_missing(_check_binaries()):
                 return 2
         else:
             print(_install_hint_windows(missing) if system == 'Windows' else _install_hint_linux(missing), file=sys.stderr)

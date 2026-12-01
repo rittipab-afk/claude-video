@@ -2,6 +2,16 @@
 
 All notable changes to `/watch` are documented here.
 
+## [0.3.2+coke.1] — 2026-12-02 (fork: rittipab-afk/claude-video)
+
+### Added
+- Hosted-sandbox awareness. `config.hosted_environment()` detects Claude Chat/Cowork and Claude Code cloud sessions (`CLAUDE_CODE_REMOTE=true`; `WATCH_HOSTED=1/0` overrides). `setup.py --json` reports `hosted`, `hosted_reason`, `hosted_hint`; there only `ffmpeg`/`ffprobe` are required, so `--check` and the SessionStart hook no longer nag about `yt-dlp` every session. Failed URL or Gemini runs in a sandbox add a hint to ask for the attached file instead.
+- SKILL.md "Hosted sandbox" section: skip the wizard and key prompts, run attached files with `--engine local --no-whisper`, and say plainly that audio was not transcribed.
+- SKILL.md "Thai and other non-English videos": answer in the user's language, `--sub-lang th`, `WATCH_WHISPERX_LANGUAGE=th`, `large-v3` for garbled Thai, and `--resolution 1024` for on-screen Thai text.
+
+### Changed
+- SKILL.md slimmed from 17.2 KB to 10.9 KB: the first-run wizard, transcription/sampling details and security notes moved verbatim (with hosted notes) to `references/setup.md`, `references/transcription.md` and `references/security.md`, loaded only when needed.
+
 ## [0.3.2] — 2026-09-25
 
 ### Changed
