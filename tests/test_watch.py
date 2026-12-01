@@ -284,3 +284,34 @@ def test_failed_upload_is_reported_honestly_and_work_dir_removed(monkeypatch, ca
     assert 'URL sent to Google' not in out and 'upload to Google failed' in out
     assert out_dir.is_dir() and list(out_dir.iterdir()) == [], 'the run-owned work dir must be removed'
     assert static_clip.is_file(), 'the user source file is never deleted'
+
+
+def test_hosted_url_failure_tells_agent_to_ask_for_the_file(monkeypatch, capsys):
+    monkeypatch.setenv('WATCH_HOSTED', '1')
+    monkeypatch.setattr(watch, 'fetch_captions', lambda *a, **kw: {'subtitle_path': None, 'info': {}, 'errors': ['proxy 403']})
+    def fail(*a, **kw):
+        raise SystemExit('blocked download')
+    monkeypatch.setattr(watch, 'download', fail)
+    monkeypatch.setattr(sys, 'argv', ['watch', 'https://example.com/video', '--no-whisper'])
+    assert watch.main() == 1
+    captured = capsys.readouterr()
+    assert 'attach the video file' in captured.out and 'hosted sandbox' in captured.err
+
+
+def test_hosted_gemini_failure_adds_hint(monkeypatch, capsys):
+    import gemini
+    monkeypatch.setenv('WATCH_HOSTED', '1')
+    monkeypatch.setenv('GEMINI_API_KEY', 'unit-key')
+    def boom(*a, **kw):
+        raise SystemExit('Gemini network: 403')
+    monkeypatch.setattr(gemini, 'ask', boom)
+    monkeypatch.setattr(sys, 'argv', ['watch', 'https://youtu.be/abc', '--question', 'q'])
+    assert watch.main() == 1
+    assert 'attach the video file' in capsys.readouterr().out
+
+
+def test_local_file_report_has_no_hosted_hint_off_sandbox(static_clip):
+    env = {k: v for k, v in os.environ.items() if k not in ('CLAUDE_CODE_REMOTE', 'WATCH_HOSTED')}
+    out = subprocess.run([sys.executable, str(WATCH), str(static_clip), '--no-whisper'],
+                         capture_output=True, text=True, env=env).stdout
+    assert 'hosted sandbox' not in out

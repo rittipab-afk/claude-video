@@ -120,6 +120,30 @@ def load_gemini_key() -> str | None:
     return value or None
 
 
+def hosted_environment() -> str | None:
+    """Name the hosted sandbox this run is in, or None on a user's own machine.
+
+    Hosted sandboxes (Claude Chat/Cowork and Claude Code cloud sessions) route egress
+    through an allowlist that typically blocks video sites, Google, Groq, OpenAI and
+    Hugging Face, and their home directory does not persist between sessions. Only
+    attached local files are usable there. WATCH_HOSTED=1/0 forces the answer either way.
+    """
+    override = os.environ.get('WATCH_HOSTED', '').strip().lower()
+    if override in ('1', 'true', 'yes'):
+        return 'WATCH_HOSTED'
+    if override in ('0', 'false', 'no'):
+        return None
+    if os.environ.get('CLAUDE_CODE_REMOTE', '').strip().lower() == 'true':
+        return 'claude-cloud'
+    return None
+
+
+HOSTED_HINT = ('This is a hosted sandbox (Claude Chat/Cowork or a cloud session): video sites and '
+               'cloud APIs are usually blocked here. Ask the user to attach the video file, then run '
+               'watch on that local path with --engine local --no-whisper, or use watch in Claude Code '
+               'on their own computer.')
+
+
 def resolve_engine(choice: str, has_key: bool) -> str:
     if choice not in ENGINES:
         raise ConfigError('WATCH_ENGINE must be auto, gemini, or local.')

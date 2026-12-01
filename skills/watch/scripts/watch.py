@@ -17,7 +17,8 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).parent.resolve()
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from config import ConfigError, frame_cap, get_config, load_gemini_key, resolve_engine  # noqa: E402
+from config import (ConfigError, HOSTED_HINT, frame_cap, get_config, hosted_environment,  # noqa: E402
+                    load_gemini_key, resolve_engine)
 import gemini  # noqa: E402
 from download import download, fetch_captions, is_url, auth_args  # noqa: E402
 from frames import MAX_FPS, auto_fps, auto_fps_focus, extract_at_timestamps, extract_keyframes, extract_scene_or_uniform, format_time, get_metadata, merge_frames, parse_time, parse_timestamps, validate_controls  # noqa: E402
@@ -81,6 +82,8 @@ def run_gemini(args, config, key, start_sec, end_sec, auth) -> int:
         print("## Unavailable evidence")
         print()
         print(f"- {error}")
+        if hosted_environment():
+            print(f"- {HOSTED_HINT}")
         return 1
     print("## Answer (from Gemini)")
     print()
@@ -180,6 +183,8 @@ def main() -> int:
     visual_error = None
     gaps = []
 
+    if url_source and hosted_environment():
+        print(f"[watch] {HOSTED_HINT}", file=sys.stderr)
     if url_source:
         print("[watch] checking metadata/captions via yt-dlp…", file=sys.stderr)
         dl = fetch_captions(args.source, work / "download", sub_lang=args.sub_lang or config["sub_lang"], **auth)
@@ -414,6 +419,8 @@ def main() -> int:
         print("## Unavailable evidence")
         for error in errors:
             print(f"- {error}")
+        if url_source and hosted_environment():
+            print(f"- {HOSTED_HINT}")
 
     print()
     print("---")
